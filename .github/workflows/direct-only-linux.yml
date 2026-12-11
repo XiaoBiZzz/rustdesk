@@ -1,0 +1,72 @@
+name: Direct-only Linux validation
+
+on:
+  push:
+    branches:
+      - 'direct-only-validation-*'
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake gcc g++ git libasound2-dev libayatana-appindicator3-dev \
+            libclang-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            libgtk-3-dev libaom-dev libopus-dev libpulse-dev libunwind-dev \
+            libva-dev libvdpau-dev libvpx-dev libx11-dev libxcb-randr0-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev libxdo-dev libxfixes-dev libyuv-dev llvm-dev \
+            nasm pkg-config
+          # Ubuntu's libyuv-dev does not ship a pkg-config file; scrap's system
+          # dependency discovery requires this metadata with linux-pkg-config.
+          sudo tee /usr/lib/x86_64-linux-gnu/pkgconfig/libyuv.pc >/dev/null <<'EOF'
+          prefix=/usr
+          libdir=${prefix}/lib/x86_64-linux-gnu
+          includedir=${prefix}/include
+          Name: libyuv
+          Description: YUV conversion and scaling
+          Version: 0.0
+          Libs: -L${libdir} -lyuv
+          Cflags: -I${includedir}
+          EOF
+          pkg-config --modversion opus
+          pkg-config --modversion libyuv
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: stable
+          components: rustfmt
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          save-if: false
+
+      - name: Test base crate
+        run: cargo test --locked -p base --lib
+
+      - name: Check root crate
+        run: cargo check --locked --features linux-pkg-config --lib
+
+      - name: Test root crate
+        run: cargo test --locked --features linux-pkg-config --lib
+
+      - name: Build server executable
+        run: cargo build --locked --features linux-pkg-config --bin rustdesk
