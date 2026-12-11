@@ -393,7 +393,9 @@ impl Client {
         match Self::_start(peer, key, token, conn_type, interface.clone()).await {
             Err(err) => {
                 let err_str = err.to_string();
-                if err_str.starts_with("Failed") {
+                if err_str.starts_with("Failed")
+                    && !err_str.starts_with("Failed to connect directly")
+                {
                     bail!(err_str + ": Please try later");
                 } else {
                     return Err(err);
@@ -436,6 +438,21 @@ impl Client {
         if config::is_incoming_only() && !is_switch_sides_back(conn_type, &interface).await {
             bail!("Incoming only mode");
         }
+        if base::config::is_direct_only() {
+            let Some(target) = base::config::direct_tcp_target(peer) else {
+                bail!("Direct-only mode requires an IP address or host:port");
+            };
+            // Bypass configured proxies as well as all signaling/relay transports.
+            let stream = timeout(
+                CONNECT_TIMEOUT,
+                hbb_common::tcp::FramedStream::new(&target, None, CONNECT_TIMEOUT),
+            )
+            .await
+            .map_err(|err| anyhow!("Failed to connect directly: {target}: {err}"))?
+            .map_err(|err| anyhow!("Failed to connect directly: {target}: {err:#}"))?;
+            interface.update_direct(Some(true));
+            return Ok(((Stream::Tcp(stream), true, None, None, "TCP"), (0, String::new()), false));
+        }
         // to-do: remember the port for each peer, so that we can retry easier
         if hbb_common::is_ip_str(peer) {
             return Ok((
@@ -466,6 +483,27 @@ impl Client {
             ));
         }
 
+        match base::config::rendezvous_only(Self::start_rendezvous(
+            peer, key, token, conn_type, interface,
+        ))
+        .await
+        {
+            Some(result) => result,
+            None => bail!("Direct-only mode requires an IP address or host:port"),
+        }
+    }
+
+    async fn start_rendezvous(
+        peer: &str,
+        key: &str,
+        token: &str,
+        conn_type: ConnType,
+        interface: impl Interface,
+    ) -> ResultType<(
+        (Stream, bool, Option<Vec<u8>>, Option<KcpStream>, &'static str),
+        (i32, String),
+        bool,
+    )> {
         let other_server = interface.get_lch().read().unwrap().other_server.clone();
         let (peer, other_server, key, token) = if let Some((a, b, c)) = other_server.as_ref() {
             (a.as_ref(), b.as_ref(), c.as_ref(), "")
@@ -505,7 +543,13 @@ impl Client {
                 let up_cloned = udp_port.clone();
                 let socket_cloned = socket.clone();
                 let func = async move {
-                    allow_err!(test_udp_uat(socket_cloned, addr, up_cloned, stop_udp_rx).await);
+                    if let Some(result) = base::config::rendezvous_only(test_udp_uat(
+                        socket_cloned, addr, up_cloned, stop_udp_rx,
+                    ))
+                    .await
+                    {
+                        allow_err!(result);
+                    }
                 };
                 tokio::spawn(func);
                 (Some(socket), Some(udp_port))
@@ -691,7 +735,7 @@ impl Client {
         session_key: String,
     ) -> oneshot::Sender<()> {
         let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
-        tokio::spawn(async move {
+        tokio::spawn(base::config::rendezvous_only(async move {
             let mut pending_resend: Vec<(Instant, RendezvousMessage)> = Vec::new();
             loop {
                 match stop_rx.try_recv() {
@@ -790,7 +834,7 @@ impl Client {
                     }
                 }
             }
-        });
+        }));
         stop_tx
     }
 
@@ -5232,8 +5276,11 @@ lazy_static::lazy_static! {
 /// * `text` - The text of the message.
 #[inline]
 pub fn check_if_retry(msgtype: &str, title: &str, text: &str, retry_for_relay: bool) -> bool {
-    msgtype == "error"
+    !base::config::is_direct_only()
+        && msgtype == "error"
         && title == "Connection Error"
+        && !text.starts_with("Direct-only mode")
+        && !text.starts_with("Failed to connect directly")
         && ((text.contains("10054") || text.contains("104")) && retry_for_relay
             || (!text.to_lowercase().contains("offline")
                 && !text.to_lowercase().contains("not exist")
@@ -5264,6 +5311,18 @@ mod retry_tests {
             false,
         ));
     }
+
+    #[test]
+    fn direct_only_errors_do_not_retry_or_fall_back_to_relay() {
+        for message in [
+            "Direct-only mode requires an IP address or host:port",
+            "Failed to connect directly: 192.168.1.10:21118: os error 10054",
+        ] {
+            for retry_for_relay in [false, true] {
+                assert!(!check_if_retry("error", "Connection Error", message, retry_for_relay));
+            }
+        }
+    }
 }
 
 pub async fn hc_connection(
@@ -5277,7 +5336,11 @@ pub async fn hc_connection(
     let (tx, rx) = unbounded_channel::<()>();
     let token = token.to_owned();
     tokio::spawn(async move {
-        allow_err!(hc_connection_(rendezvous_server, rx, token).await);
+        if let Some(result) =
+            base::config::rendezvous_only(hc_connection_(rendezvous_server, rx, token)).await
+        {
+            allow_err!(result);
+        }
     });
     Some(tx)
 }
@@ -5358,13 +5421,14 @@ pub mod peer_online {
             f(onlines, offlines)
         } else {
             let query_timeout = std::time::Duration::from_millis(3_000);
-            match query_online_states_(&ids, query_timeout).await {
-                Ok((onlines, offlines)) => {
+            match base::config::rendezvous_only(query_online_states_(&ids, query_timeout)).await {
+                Some(Ok((onlines, offlines))) => {
                     f(onlines, offlines);
                 }
-                Err(e) => {
+                Some(Err(e)) => {
                     log::debug!("query onlines, {}", &e);
                 }
+                None => {}
             }
         }
     }

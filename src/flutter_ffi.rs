@@ -1075,6 +1075,7 @@ pub fn main_set_option(key: String, value: String) -> hbb_common::anyhow::Result
         || key.eq("custom-rendezvous-server")
         || key.eq(keys::OPTION_ALLOW_WEBSOCKET)
         || key.eq(keys::OPTION_DISABLE_UDP)
+        || key.eq(keys::OPTION_DIRECT_ONLY)
         || key.eq("api-server")
     {
         if is_allow_tls_fallback {

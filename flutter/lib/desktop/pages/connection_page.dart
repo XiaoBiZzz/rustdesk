@@ -80,7 +80,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
 
     setupServerWidget() => Flexible(
           child: Offstage(
-            offstage: !(!_svcStopped.value &&
+            offstage: gFFI.serverModel.directOnly || !(!_svcStopped.value &&
                 stateGlobal.svcStatus.value == SvcStatus.ready &&
                 _svcIsUsingPublicServer.value),
             child: Row(
@@ -117,7 +117,9 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
               width: 8,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(4),
-                color: _svcStopped.value ||
+                color: gFFI.serverModel.directOnly
+                    ? Colors.grey
+                    : _svcStopped.value ||
                         stateGlobal.svcStatus.value == SvcStatus.connecting
                     ? kColorWarn
                     : (stateGlobal.svcStatus.value == SvcStatus.ready
@@ -137,7 +139,9 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
           ],
         );
 
-    return Container(
+    return AnimatedBuilder(
+      animation: gFFI.serverModel,
+      builder: (context, child) => Container(
       height: height,
       child: Obx(() => isIncomingOnly
           ? Column(
@@ -150,13 +154,16 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
               ],
             )
           : basicWidget()),
-    ).paddingOnly(right: isIncomingOnly ? 8 : 0);
+    ).paddingOnly(right: isIncomingOnly ? 8 : 0),
+    );
   }
 
   _buildConnStatusMsg() {
     widget.onSvcStatusChanged?.call();
     return Text(
-      _svcStopped.value
+      gFFI.serverModel.directOnly
+          ? translate('Direct-only mode is enabled')
+          : _svcStopped.value
           ? translate("Service is not running")
           : stateGlobal.svcStatus.value == SvcStatus.connecting
               ? translate("connecting_status")
@@ -311,7 +318,10 @@ class _ConnectionPageState extends State<ConnectionPage>
           children: [
             Row(
               children: [
-                Flexible(child: _buildRemoteIDTextField(context)),
+                Flexible(child: AnimatedBuilder(
+                  animation: gFFI.serverModel,
+                  builder: (context, child) => _buildRemoteIDTextField(context),
+                )),
               ],
             ).marginOnly(top: 22),
             SizedBox(height: 12),
@@ -378,6 +388,7 @@ class _ConnectionPageState extends State<ConnectionPage>
   /// UI for the remote ID TextField.
   /// Search for a peer.
   Widget _buildRemoteIDTextField(BuildContext context) {
+    final directOnly = gFFI.serverModel.directOnly;
     var w = Container(
       width: 320 + 20 * 2,
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
@@ -387,7 +398,8 @@ class _ConnectionPageState extends State<ConnectionPage>
       child: Ink(
         child: Column(
           children: [
-            getConnectionPageTitle(context, false).marginOnly(bottom: 15),
+            getConnectionPageTitle(context, false, directOnly: directOnly)
+                .marginOnly(bottom: 15),
             Row(
               children: [
                 Expanded(
@@ -467,7 +479,9 @@ class _ConnectionPageState extends State<ConnectionPage>
                               counterText: '',
                               hintText: _idInputFocused.value
                                   ? null
-                                  : translate('Enter Remote ID'),
+                                  : translate(directOnly
+                                      ? 'IP address or host:port'
+                                      : 'Enter Remote ID'),
                               contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 15, vertical: 13)),
                           controller: fieldTextEditingController,

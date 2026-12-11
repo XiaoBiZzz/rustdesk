@@ -834,5 +834,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "Unicode შეყვანის ჩართვა"),
         ("unicode-input-tip", "Unicode ტექსტის მიღება, რომელსაც აგზავნიან ისეთი ხელსაწყოები, როგორიცაა KeePassXC Auto-Type. საჭიროა შეყვანის წყარო 1."),
         ("Remote terminal access requires an active desktop session", "ტერმინალზე დისტანციური წვდომისთვის საჭიროა სამუშაო მაგიდის აქტიური სესია"),
+        ("Direct-only mode", ""),
+        ("direct_only_tip", ""),
+        ("IP address or host:port", ""),
+        ("Failed to connect directly", ""),
+        ("Direct-only mode requires an IP address or host:port", ""),
+        ("Direct-only mode is enabled", ""),
     ].iter().cloned().collect();
 }

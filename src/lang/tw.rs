@@ -834,5 +834,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "啟用 Unicode 輸入"),
         ("unicode-input-tip", "擷取 KeePassXC 自動輸入等工具傳送的 Unicode 文字。需要使用輸入來源 1。"),
         ("Remote terminal access requires an active desktop session", "若要存取遠端終端機，必須有作用中的桌面工作階段"),
+        ("Direct-only mode", "僅直連模式"),
+        ("direct_only_tip", "僅使用 IP 位址或主機:連接埠連線。會合伺服器、中繼、打洞和 ICE 都會停用。直接 IP 存取及其連接埠需另外設定。"),
+        ("IP address or host:port", "IP 位址或主機:連接埠"),
+        ("Failed to connect directly", "直接連線失敗"),
+        ("Direct-only mode requires an IP address or host:port", "直連模式要求輸入 IP 位址或主機:連接埠"),
+        ("Direct-only mode is enabled", "已啟用直連模式"),
     ].iter().cloned().collect();
 }

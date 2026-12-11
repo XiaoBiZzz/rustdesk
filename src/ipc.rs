@@ -822,6 +822,7 @@ pub struct CheckIfRestart {
     voice_call_input: String,
     ws: String,
     disable_udp: String,
+    direct_only: bool,
     allow_insecure_tls_fallback: String,
     api_server: String,
 }
@@ -835,6 +836,7 @@ impl CheckIfRestart {
             voice_call_input: Config::get_option("voice-call-input"),
             ws: Config::get_option(OPTION_ALLOW_WEBSOCKET),
             disable_udp: Config::get_option(keys::OPTION_DISABLE_UDP),
+            direct_only: base::config::is_direct_only(),
             allow_insecure_tls_fallback: Config::get_option(
                 keys::OPTION_ALLOW_INSECURE_TLS_FALLBACK,
             ),
@@ -854,6 +856,7 @@ impl Drop for CheckIfRestart {
             || self.rendezvous_servers != Config::get_rendezvous_servers()
             || self.ws != Config::get_option(OPTION_ALLOW_WEBSOCKET)
             || self.disable_udp != Config::get_option(keys::OPTION_DISABLE_UDP)
+            || self.direct_only != base::config::is_direct_only()
             || self.api_server != Config::get_option("api-server")
         {
             if allow_insecure_tls_fallback_changed {

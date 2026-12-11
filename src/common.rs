@@ -682,12 +682,14 @@ audio_rechannel!(audio_rechannel_8_7, 8, 7);
 
 pub struct CheckTestNatType {
     is_direct: bool,
+    direct_only: bool,
 }
 
 impl CheckTestNatType {
     pub fn new() -> Self {
         Self {
             is_direct: Config::get_socks().is_none() && !config::use_ws(),
+            direct_only: base::config::is_direct_only(),
         }
     }
 }
@@ -695,13 +697,20 @@ impl CheckTestNatType {
 impl Drop for CheckTestNatType {
     fn drop(&mut self) {
         let is_direct = Config::get_socks().is_none() && !config::use_ws();
-        if self.is_direct != is_direct {
+        let direct_only = base::config::is_direct_only();
+        if self.is_direct != is_direct || self.direct_only != direct_only {
             test_nat_type();
+        }
+        if self.direct_only && !direct_only {
+            test_rendezvous_server();
         }
     }
 }
 
 pub fn test_nat_type() {
+    if base::config::is_direct_only() {
+        return;
+    }
     test_ipv6_sync();
     use std::sync::atomic::{AtomicBool, Ordering};
     std::thread::spawn(move || {
@@ -722,11 +731,15 @@ pub fn test_nat_type() {
 
         let mut i = 0;
         loop {
+            while base::config::is_direct_only() {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
             match test_nat_type_() {
-                Ok(true) => break,
-                Err(err) => {
+                Some(Ok(true)) => break,
+                Some(Err(err)) => {
                     log::error!("test nat: {}", err);
                 }
+                None => continue,
                 _ => {}
             }
             if Config::get_nat_type() != 0 {
@@ -736,7 +749,12 @@ pub fn test_nat_type() {
             if i > 300 {
                 i = 300;
             }
-            std::thread::sleep(std::time::Duration::from_secs(i));
+            let retry_at = std::time::Instant::now() + std::time::Duration::from_secs(i);
+            while std::time::Instant::now() < retry_at && !base::config::is_direct_only() {
+                std::thread::sleep(std::time::Duration::from_millis(100).min(
+                    retry_at.saturating_duration_since(std::time::Instant::now()),
+                ));
+            }
         }
 
         IS_RUNNING.store(false, Ordering::SeqCst);
@@ -744,7 +762,11 @@ pub fn test_nat_type() {
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn test_nat_type_() -> ResultType<bool> {
+async fn test_nat_type_() -> Option<ResultType<bool>> {
+    base::config::rendezvous_only(test_nat_type_async()).await
+}
+
+async fn test_nat_type_async() -> ResultType<bool> {
     log::info!("Testing nat ...");
     let start = std::time::Instant::now();
     let server1 = Config::get_rendezvous_server();
@@ -798,6 +820,9 @@ async fn test_nat_type_() -> ResultType<bool> {
 }
 
 pub async fn get_rendezvous_server(ms_timeout: u64) -> (String, Vec<String>, bool) {
+    if base::config::is_direct_only() {
+        return (String::new(), Vec::new(), false);
+    }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let (mut a, mut b) = get_rendezvous_server_(ms_timeout);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -852,6 +877,9 @@ pub async fn get_nat_type(ms_timeout: u64) -> i32 {
 // used for client to test which server is faster in case stop-servic=Y
 #[tokio::main(flavor = "current_thread")]
 async fn test_rendezvous_server_() {
+    if base::config::is_direct_only() {
+        return;
+    }
     let servers = Config::get_rendezvous_servers();
     if servers.len() <= 1 {
         return;
@@ -860,13 +888,14 @@ async fn test_rendezvous_server_() {
     for host in servers {
         futs.push(tokio::spawn(async move {
             let tm = std::time::Instant::now();
-            if socket_client::connect_tcp(
+            let Some(result) = base::config::rendezvous_only(socket_client::connect_tcp(
                 crate::check_port(&host, RENDEZVOUS_PORT),
                 CONNECT_TIMEOUT,
-            )
-            .await
-            .is_ok()
-            {
+            ))
+            .await else {
+                return;
+            };
+            if result.is_ok() {
                 let elapsed = tm.elapsed().as_micros();
                 Config::update_latency(&host, elapsed as _);
             } else {
@@ -875,14 +904,21 @@ async fn test_rendezvous_server_() {
         }));
     }
     join_all(futs).await;
-    Config::reset_online();
+    if !base::config::is_direct_only() {
+        Config::reset_online();
+    }
 }
 
 pub fn test_rendezvous_server() {
-    std::thread::spawn(test_rendezvous_server_);
+    if !base::config::is_direct_only() {
+        std::thread::spawn(test_rendezvous_server_);
+    }
 }
 
 pub fn refresh_rendezvous_server() {
+    if base::config::is_direct_only() {
+        return;
+    }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     test_rendezvous_server();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -2809,7 +2845,10 @@ async fn test_bind_ipv6() -> ResultType<SocketAddr> {
 }
 
 pub async fn test_ipv6() -> Option<tokio::task::JoinHandle<()>> {
-    {
+    if base::config::is_direct_only() {
+        return None;
+    }
+    let probe_started = {
         // One look and one claim of the minute, under one lock: two connections arriving
         // together would otherwise both find it over and both probe.
         let mut cached = PUBLIC_IPV6_ADDR.lock().unwrap();
@@ -2820,10 +2859,22 @@ pub async fn test_ipv6() -> Option<tokio::task::JoinHandle<()>> {
         {
             return None;
         }
-        cached.1 = Some(Instant::now());
-    }
+        let started = Instant::now();
+        cached.1 = Some(started);
+        started
+    };
 
-    match test_bind_ipv6().await {
+    let bind_result = match base::config::rendezvous_only(test_bind_ipv6()).await {
+        Some(result) => result,
+        None => {
+            let mut cached = PUBLIC_IPV6_ADDR.lock().unwrap();
+            if cached.1 == Some(probe_started) {
+                cached.1 = None;
+            }
+            return None;
+        }
+    };
+    match bind_result {
         Ok(mut addr) => {
             if let std::net::IpAddr::V6(ip) = addr.ip() {
                 if !ip.is_loopback()
@@ -2871,31 +2922,40 @@ pub async fn test_ipv6() -> Option<tokio::task::JoinHandle<()>> {
     });
     */
 
-    Some(tokio::spawn(async {
-        use hbb_common::futures::future::{select_ok, FutureExt};
-        let tests = hbb_common::webrtc::WebRTCStream::default_stun_servers()
-            .into_iter()
-            .map(|stun| stun_ipv6_test(stun).boxed())
-            .collect::<Vec<_>>();
+    Some(tokio::spawn(async move {
+        let completed = base::config::rendezvous_only(async {
+            use hbb_common::futures::future::{select_ok, FutureExt};
+            let tests = hbb_common::webrtc::WebRTCStream::default_stun_servers()
+                .into_iter()
+                .map(|stun| stun_ipv6_test(stun).boxed())
+                .collect::<Vec<_>>();
 
-        match hbb_common::timeout(STUN_IPV6_TIMEOUT_MS, select_ok(tests)).await {
-            Ok(Ok(res)) => {
-                let mut addr = res.0 .0;
-                addr.set_port(0); // Set port to 0 to avoid conflicts
-                PUBLIC_IPV6_ADDR.lock().unwrap().0 = Some(addr);
-                log::debug!(
-                    "Found public IPv6 address via STUN server {}: {}",
-                    res.0 .1,
-                    addr
-                );
+            match hbb_common::timeout(STUN_IPV6_TIMEOUT_MS, select_ok(tests)).await {
+                Ok(Ok(res)) => {
+                    let mut addr = res.0 .0;
+                    addr.set_port(0); // Set port to 0 to avoid conflicts
+                    PUBLIC_IPV6_ADDR.lock().unwrap().0 = Some(addr);
+                    log::debug!(
+                        "Found public IPv6 address via STUN server {}: {}",
+                        res.0 .1,
+                        addr
+                    );
+                }
+                Ok(Err(e)) => {
+                    log::error!("Failed to get public IPv6 address: {}", e);
+                }
+                Err(_) => {
+                    log::warn!("No STUN server answered for IPv6 within {STUN_IPV6_TIMEOUT_MS}ms");
+                }
+            };
+        })
+        .await;
+        if completed.is_none() {
+            let mut cached = PUBLIC_IPV6_ADDR.lock().unwrap();
+            if cached.1 == Some(probe_started) {
+                cached.1 = None;
             }
-            Ok(Err(e)) => {
-                log::error!("Failed to get public IPv6 address: {}", e);
-            }
-            Err(_) => {
-                log::warn!("No STUN server answered for IPv6 within {STUN_IPV6_TIMEOUT_MS}ms");
-            }
-        };
+        }
     }))
 }
 
@@ -3086,7 +3146,9 @@ pub fn get_control_permission(
 }
 
 pub fn is_direct_ip_access(peer: &str) -> bool {
-    hbb_common::is_ip_str(peer) || hbb_common::is_domain_port_str(peer)
+    hbb_common::is_ip_str(peer)
+        || hbb_common::is_domain_port_str(peer)
+        || base::config::direct_tcp_target(peer).is_some()
 }
 
 // Align the maximum length of the peer id to the maximum length of the peer id in the server.
@@ -3110,6 +3172,14 @@ mod tests {
         self,
         time::{interval, interval_at, sleep, Duration, Instant, Interval},
     };
+
+    #[test]
+    fn login_guard_accepts_manual_direct_targets() {
+        for peer in ["workstation:21118", "localhost:21118", "::1", "[::1]:21118"] {
+            assert!(is_direct_ip_access(peer), "rejected {peer:?}");
+        }
+        assert!(!is_direct_ip_access("123456789:21118"));
+    }
 
     #[test]
     fn relay_uuid_rejects_control_bytes_but_not_other_id_formats() {

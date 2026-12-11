@@ -834,5 +834,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "אפשר קלט Unicode"),
         ("unicode-input-tip", "לכידת טקסט Unicode שנשלח מכלים כגון KeePassXC Auto-Type. נדרש מקור קלט 1."),
         ("Remote terminal access requires an active desktop session", "כדי לגשת למסוף מרחוק נדרשת הפעלת שולחן עבודה פעילה"),
+        ("Direct-only mode", ""),
+        ("direct_only_tip", ""),
+        ("IP address or host:port", ""),
+        ("Failed to connect directly", ""),
+        ("Direct-only mode requires an IP address or host:port", ""),
+        ("Direct-only mode is enabled", ""),
     ].iter().cloned().collect();
 }

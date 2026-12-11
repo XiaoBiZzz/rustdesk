@@ -64,7 +64,8 @@ class _DropDownAction extends StatelessWidget {
           return [
             if (!isChangeIdDisabled())
               PopupMenuItem(
-                enabled: gFFI.serverModel.connectStatus > 0,
+                enabled: !gFFI.serverModel.directOnly &&
+                    gFFI.serverModel.connectStatus > 0,
                 value: "changeID",
                 child: Text(translate("Change ID")),
               ),
@@ -480,6 +481,13 @@ class ServerInfo extends StatelessWidget {
     }
 
     Widget ConnectionStateNotification() {
+      if (serverModel.directOnly) {
+        return Row(children: [
+          const Icon(Icons.info_outline, color: Colors.grey, size: iconSize)
+              .marginOnly(right: iconMarginRight),
+          Expanded(child: Text(translate('Direct-only mode is enabled')))
+        ]);
+      }
       if (serverModel.connectStatus == -1) {
         return Row(children: [
           const Icon(Icons.warning_amber_sharp,
@@ -520,13 +528,13 @@ class ServerInfo extends StatelessWidget {
             ]),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Text(
-                model.serverId.value.text,
+                serverModel.directOnly ? '-' : model.serverId.value.text,
                 style: textStyleValue,
               ),
               IconButton(
                   visualDensity: VisualDensity.compact,
                   icon: Icon(Icons.copy_outlined),
-                  onPressed: () {
+                  onPressed: serverModel.directOnly ? null : () {
                     copyToClipboard(model.serverId.value.text.trim());
                   })
             ]).marginOnly(left: 39, bottom: 10),

@@ -834,5 +834,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "Aktivizo hyrjen Unicode"),
         ("unicode-input-tip", "Kap tekstin Unicode të dërguar nga mjete si KeePassXC Auto-Type. Kërkon burimin e hyrjes 1."),
         ("Remote terminal access requires an active desktop session", "Për të hyrë në terminal nga larg, nevojitet një sesion aktiv i desktopit"),
+        ("Direct-only mode", ""),
+        ("direct_only_tip", ""),
+        ("IP address or host:port", ""),
+        ("Failed to connect directly", ""),
+        ("Direct-only mode requires an IP address or host:port", ""),
+        ("Direct-only mode is enabled", ""),
     ].iter().cloned().collect();
 }

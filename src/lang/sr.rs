@@ -834,5 +834,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "Omogući Unicode unos"),
         ("unicode-input-tip", "Hvatanje Unicode teksta koji šalju alati kao što je KeePassXC Auto-Type. Zahteva izvor unosa 1."),
         ("Remote terminal access requires an active desktop session", "Za udaljeni pristup terminalu potrebna je aktivna sesija radne površine"),
+        ("Direct-only mode", ""),
+        ("direct_only_tip", ""),
+        ("IP address or host:port", ""),
+        ("Failed to connect directly", ""),
+        ("Direct-only mode requires an IP address or host:port", ""),
+        ("Direct-only mode is enabled", ""),
     ].iter().cloned().collect();
 }

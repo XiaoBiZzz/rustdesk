@@ -289,6 +289,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     Provider.of<FfiModel>(context);
+    final directOnly = !isWeb && mainGetBoolOptionSync(kOptionDirectOnly);
     final outgoingOnly = bind.isOutgoingOnly();
     final incomingOnly = bind.isIncomingOnly();
     final customClientSection = CustomSettingsSection(
@@ -766,6 +767,18 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
             ],
           ),
         SettingsSection(title: Text(translate("Settings")), tiles: [
+          if (!isWeb && !disabledSettings && !hideSecuritySettings)
+            SettingsTile.switchTile(
+              title: Text(translate('Direct-only mode')),
+              description: Text(translate('direct_only_tip')),
+              initialValue: directOnly,
+              onToggle: isOptionFixed(kOptionDirectOnly)
+                  ? null
+                  : (value) async {
+                      await mainSetBoolOption(kOptionDirectOnly, value);
+                      if (mounted) setState(() {});
+                    },
+            ),
           if (!disabledSettings && !_hideNetwork && !_hideServer)
             SettingsTile(
                 title: Text(translate('ID/Relay Server')),
@@ -1089,11 +1102,11 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                   ),
                   leading: Icon(Icons.fingerprint)),
             SettingsTile(
-                onPressed: (context) => onCopyId(_myId),
+                onPressed: directOnly ? null : (context) => onCopyId(_myId),
                 title: Text(translate("ID")),
                 value: Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text(_myId),
+                  child: Text(directOnly ? translate('Direct-only mode') : _myId),
                 ),
                 leading: Icon(Icons.perm_identity)),
             SettingsTile(

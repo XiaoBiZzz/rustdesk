@@ -1556,6 +1556,9 @@ pub async fn change_id_shared(id: String, old_id: String) -> String {
 }
 
 pub async fn change_id_shared_(id: String, old_id: String) -> &'static str {
+    if base::config::is_direct_only() {
+        return "Direct-only mode is enabled";
+    }
     if !hbb_common::is_valid_custom_id(&id) {
         log::debug!(
             "debugging invalid id: \"{id}\", len: {}, base64: \"{}\"",
@@ -1595,7 +1598,17 @@ pub async fn change_id_shared_(id: String, old_id: String) -> &'static str {
         let uuid = uuid.clone();
         let old_id = old_id.clone();
         futs.push(tokio::spawn(async move {
-            let tmp = check_id(rendezvous_server, old_id, id, uuid).await;
+            let Some(tmp) = base::config::rendezvous_only(check_id(
+                rendezvous_server,
+                old_id,
+                id,
+                uuid,
+            ))
+            .await
+            else {
+                *err.lock().unwrap() = "Direct-only mode is enabled";
+                return;
+            };
             if !tmp.is_empty() {
                 *err.lock().unwrap() = tmp;
             }
@@ -1627,6 +1640,9 @@ async fn check_id(
     )
     .await
     {
+        if base::config::is_direct_only() {
+            return "Direct-only mode is enabled";
+        }
         let mut msg_out = Message::new();
         msg_out.set_register_pk(RegisterPk {
             old_id,

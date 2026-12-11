@@ -192,9 +192,17 @@ async fn accept_connection_(
     // even we drop socket, below still may fail if not use reuse_addr,
     // there is TIME_WAIT before socket really released, so sometimes we
     // see "Only one usage of each socket address is normally permitted" on windows sometimes,
-    let listener = new_listener(local_addr, true).await?;
+    let Some(listener) = base::config::rendezvous_only(new_listener(local_addr, true)).await else {
+        return Ok(());
+    };
+    let listener = listener?;
     log::info!("Server listening on: {}", &listener.local_addr()?);
-    if let Ok((stream, addr)) = timeout(CONNECT_TIMEOUT, listener.accept()).await? {
+    let Some(accepted) =
+        base::config::rendezvous_only(timeout(CONNECT_TIMEOUT, listener.accept())).await
+    else {
+        return Ok(());
+    };
+    if let Ok((stream, addr)) = accepted? {
         // The peer is in: the place goes back before the session runs, as every punch's does.
         drop(slot);
         stream.set_nodelay(true).ok();
@@ -405,23 +413,31 @@ async fn create_relay_connection_(
     ipv4: bool,
     meta: ConnectionMeta,
 ) -> ResultType<()> {
-    // The proxy's address family does not constrain the relay target.
-    let relay_server = crate::check_port(relay_server, RELAY_PORT);
-    let use_ws_proxy = Config::is_proxy() && is_ws_endpoint(&check_ws(&relay_server));
-    let mut stream = socket_client::connect_tcp(
-        socket_client::ipv4_to_ipv6(relay_server, ipv4 || use_ws_proxy),
-        CONNECT_TIMEOUT,
-    )
-    .await?;
-    let mut msg_out = RendezvousMessage::new();
-    let licence_key = crate::get_key(true).await;
-    msg_out.set_request_relay(RequestRelay {
-        licence_key,
-        uuid,
-        ..Default::default()
-    });
-    stream.send(&msg_out).await?;
-    create_tcp_connection(server, stream, peer_addr, secure, meta).await?;
+    let Some(stream) = base::config::rendezvous_only(async {
+        // The proxy's address family does not constrain the relay target.
+        let relay_server = crate::check_port(relay_server, RELAY_PORT);
+        let use_ws_proxy = Config::is_proxy() && is_ws_endpoint(&check_ws(&relay_server));
+        let mut stream = socket_client::connect_tcp(
+            socket_client::ipv4_to_ipv6(relay_server, ipv4 || use_ws_proxy),
+            CONNECT_TIMEOUT,
+        )
+        .await?;
+        let mut msg_out = RendezvousMessage::new();
+        let licence_key = crate::get_key(true).await;
+        msg_out.set_request_relay(RequestRelay {
+            licence_key,
+            uuid,
+            ..Default::default()
+        });
+        stream.send(&msg_out).await?;
+        Ok::<_, hbb_common::anyhow::Error>(stream)
+    })
+    .await
+    else {
+        return Ok(());
+    };
+    // Only cancel setup; the established session has its own lifetime.
+    create_tcp_connection(server, stream?, peer_addr, secure, meta).await?;
     Ok(())
 }
 

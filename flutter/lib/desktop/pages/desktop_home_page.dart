@@ -89,8 +89,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         alignment: Alignment.center,
         child: loadLogo(),
       ),
-      buildTip(context),
-      if (!isOutgoingOnly) buildIDBoard(context),
+      AnimatedBuilder(
+        animation: gFFI.serverModel,
+        builder: (context, child) => buildTip(context),
+      ),
+      if (!isOutgoingOnly) AnimatedBuilder(
+        animation: gFFI.serverModel,
+        builder: (context, child) => buildIDBoard(context),
+      ),
       if (!isOutgoingOnly) buildPasswordBoard(context),
       FutureBuilder<Widget>(
         future: Future.value(
@@ -226,12 +232,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                   ),
                   Flexible(
                     child: GestureDetector(
-                      onDoubleTap: () {
+                      onDoubleTap: model.directOnly ? null : () {
                         Clipboard.setData(
                             ClipboardData(text: model.serverId.text));
                         showToast(translate("Copied"));
                       },
-                      child: TextFormField(
+                      child: model.directOnly
+                          ? Text('-', style: TextStyle(fontSize: 22))
+                          : TextFormField(
                         controller: model.serverId,
                         readOnly: true,
                         decoration: InputDecoration(
@@ -412,13 +420,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           ),
           if (!isOutgoingOnly)
             Text(
-              translate("desk_tip"),
+              translate(gFFI.serverModel.directOnly ? 'direct_only_tip' : "desk_tip"),
               overflow: TextOverflow.clip,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           if (isOutgoingOnly)
             Text(
-              translate("outgoing_only_desk_tip"),
+              translate(gFFI.serverModel.directOnly
+                  ? 'direct_only_tip' : "outgoing_only_desk_tip"),
               overflow: TextOverflow.clip,
               style: Theme.of(context).textTheme.bodySmall,
             ),

@@ -1202,7 +1202,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
         value: gFFI.serverModel,
         child: Consumer<ServerModel>(builder: ((context, model, child) {
           return _Button('Change ID', changeIdDialog,
-              enabled: !locked && model.connectStatus > 0);
+              enabled: !locked && !model.directOnly && model.connectStatus > 0);
         })));
   }
 
@@ -1465,6 +1465,12 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
       shareRdp(context, enabled),
       _OptionCheckBox(context, 'Deny LAN discovery', 'enable-lan-discovery',
           reverse: true, enabled: enabled),
+      _OptionCheckBox(context, 'Direct-only mode', kOptionDirectOnly,
+          enabled: enabled,
+          trailing: Tooltip(
+            message: translate('direct_only_tip'),
+            child: Icon(Icons.help_outline, size: 16),
+          ).marginOnly(left: 8)),
       ...directIp(context),
       whitelist(),
       idWhitelist(),
@@ -1831,6 +1837,17 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
       preventMouseKeyBuilder(
         block: locked,
         child: Column(children: [
+          if (!isWeb &&
+              bind.isOutgoingOnly() &&
+              bind.mainGetBuildinOption(key: kOptionHideSecuritySetting) != 'Y')
+            _Card(title: 'Security', children: [
+              _OptionCheckBox(context, 'Direct-only mode', kOptionDirectOnly,
+                  enabled: !locked,
+                  trailing: Tooltip(
+                    message: translate('direct_only_tip'),
+                    child: Icon(Icons.help_outline, size: 16),
+                  ).marginOnly(left: 8)),
+            ]),
           network(context),
         ]),
       ),

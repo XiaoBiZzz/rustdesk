@@ -35,6 +35,7 @@ class ServerModel with ChangeNotifier {
   bool _showElevation = false;
   bool hideCm = false;
   int _connectStatus = 0; // Rendezvous Server status
+  bool _directOnly = false;
   String _verificationMethod = "";
   String _temporaryPasswordLength = "";
   bool _allowNumericOneTimePassword = false;
@@ -69,6 +70,8 @@ class ServerModel with ChangeNotifier {
   bool get showElevation => _showElevation;
 
   int get connectStatus => _connectStatus;
+
+  bool get directOnly => _directOnly;
 
   String get verificationMethod {
     final index = [
@@ -153,8 +156,10 @@ class ServerModel with ChangeNotifier {
       final connectionStatus =
           jsonDecode(await bind.mainGetConnectStatus()) as Map<String, dynamic>;
       final statusNum = connectionStatus['status_num'] as int;
-      if (statusNum != _connectStatus) {
+      final directOnly = !isWeb && mainGetBoolOptionSync(kOptionDirectOnly);
+      if (statusNum != _connectStatus || directOnly != _directOnly) {
         _connectStatus = statusNum;
+        _directOnly = directOnly;
         notifyListeners();
       }
 

@@ -86,7 +86,10 @@ class _ConnectionPageState extends State<ConnectionPage> {
             delegate: SliverChildListDelegate([
           if (!bind.isCustomClient() && !isIOS)
             Obx(() => _buildUpdateUI(stateGlobal.updateUrl.value)),
-          _buildRemoteIDTextField(),
+          AnimatedBuilder(
+            animation: gFFI.serverModel,
+            builder: (context, child) => _buildRemoteIDTextField(),
+          ),
         ])),
         SliverFillRemaining(
           hasScrollBody: true,
@@ -148,6 +151,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
   /// UI for the remote ID TextField.
   /// Search for a peer and connect to it if the id exists.
   Widget _buildRemoteIDTextField() {
+    final directOnly = gFFI.serverModel.directOnly;
     final w = SizedBox(
       height: 84,
       child: Padding(
@@ -237,7 +241,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
                           color: MyTheme.idColor,
                         ),
                         decoration: InputDecoration(
-                          labelText: translate('Remote ID'),
+                          labelText: translate(directOnly
+                              ? 'IP address or host:port'
+                              : 'Remote ID'),
                           // hintText: 'Enter your remote ID',
                           border: InputBorder.none,
                           helperStyle: const TextStyle(
@@ -349,8 +355,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
       ),
     );
     final child = Column(children: [
-      if (isWebDesktop)
-        getConnectionPageTitle(context, true)
+      if (isWebDesktop || directOnly)
+        getConnectionPageTitle(context, isWeb, directOnly: directOnly)
             .marginOnly(bottom: 10, top: 15, left: 12),
       w
     ]);

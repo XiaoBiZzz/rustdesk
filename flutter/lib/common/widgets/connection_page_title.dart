@@ -4,14 +4,17 @@ import 'package:get/get.dart';
 
 import '../../common.dart';
 
-Widget getConnectionPageTitle(BuildContext context, bool isWeb) {
+Widget getConnectionPageTitle(BuildContext context, bool isWeb,
+    {bool directOnly = false}) {
   return Row(
     children: [
       Expanded(
           child: Row(
         children: [
           AutoSizeText(
-            translate('Control Remote Desktop'),
+            translate(directOnly
+                ? 'Direct-only mode'
+                : 'Control Remote Desktop'),
             maxLines: 1,
             style: Theme.of(context)
                 .textTheme
@@ -20,7 +23,9 @@ Widget getConnectionPageTitle(BuildContext context, bool isWeb) {
           ).marginOnly(right: 4),
           Tooltip(
             waitDuration: Duration(milliseconds: 300),
-            message: translate(isWeb ? "web_id_input_tip" : "id_input_tip"),
+            message: translate(directOnly
+                ? "direct_only_tip"
+                : (isWeb ? "web_id_input_tip" : "id_input_tip")),
             child: Icon(
               Icons.help_outline_outlined,
               size: 16,

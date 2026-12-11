@@ -110,6 +110,10 @@ async fn start_hbbs_sync_async() {
     loop {
         tokio::select! {
             _ = interval.tick() => {
+                if base::config::is_direct_only() {
+                    last_sent = None;
+                    continue;
+                }
                 let url = heartbeat_url();
                 let id = Config::get_id();
                 if url.is_empty() {
@@ -201,7 +205,13 @@ async fn start_hbbs_sync_async() {
                         let ver = config::Status::get("sysinfo_ver"); // sysinfo_ver is the version of sysinfo on server's side
                         if hash == old_hash {
                             // When the api doesn't exist, Ok("") will be returned in test.
-                            let samever = match crate::post_request(url.replace("heartbeat", "sysinfo_ver"), "".to_owned(), "").await {
+                            let Some(response) = base::config::rendezvous_only(crate::post_request(
+                                url.replace("heartbeat", "sysinfo_ver"), "".to_owned(), "",
+                            )).await else {
+                                last_sent = None;
+                                continue;
+                            };
+                            let samever = match response {
                                 Ok(x)  => {
                                     sysinfo_ver = x.clone();
                                     *PRO.lock().unwrap() = true;
@@ -219,7 +229,13 @@ async fn start_hbbs_sync_async() {
                             }
                         }
                     }
-                    match crate::post_request(url.replace("heartbeat", "sysinfo"), v, "").await {
+                    let Some(response) = base::config::rendezvous_only(crate::post_request(
+                        url.replace("heartbeat", "sysinfo"), v, "",
+                    )).await else {
+                        last_sent = None;
+                        continue;
+                    };
+                    match response {
                         Ok(x)  => {
                             if x == "SYSINFO_UPDATED" {
                                 info_uploaded = InfoUploaded::uploaded(url.clone(), id.clone(), sys_username);
@@ -253,7 +269,12 @@ async fn start_hbbs_sync_async() {
                 }
                 let modified_at = LocalConfig::get_option("strategy_timestamp").parse::<i64>().unwrap_or(0);
                 v["modified_at"] = json!(modified_at);
-                let response = crate::post_request(url, v.to_string(), "").await;
+                let Some(response) = base::config::rendezvous_only(
+                    crate::post_request(url, v.to_string(), ""),
+                ).await else {
+                    last_sent = None;
+                    continue;
+                };
                 if let Err(err) = &response {
                     hbb_common::throttled_log!(API_LOG_INTERVAL, warn, "Heartbeat failed: {err:?}");
                 }
