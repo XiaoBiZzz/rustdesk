@@ -32,7 +32,7 @@ jobs:
             libgtk-3-dev libaom-dev libopus-dev libpulse-dev libunwind-dev \
             libva-dev libvdpau-dev libvpx-dev libx11-dev libxcb-randr0-dev libxcb-shape0-dev \
             libxcb-xfixes0-dev libxdo-dev libxfixes-dev libyuv-dev llvm-dev \
-            nasm pkg-config
+            nasm pkg-config python3 strace unzip xvfb xauth dbus-x11 protobuf-compiler python3-protobuf
           # Ubuntu's libyuv-dev does not ship a pkg-config file; scrap's system
           # dependency discovery requires this metadata with linux-pkg-config.
           sudo tee /usr/lib/x86_64-linux-gnu/pkgconfig/libyuv.pc >/dev/null <<'EOF'
@@ -70,3 +70,17 @@ jobs:
 
       - name: Build server executable
         run: cargo build --locked --features linux-pkg-config --bin rustdesk
+
+      - name: Restore exact-parent official generated bridge
+        run: |
+          # Official rustdesk/rustdesk run 48491885833, artifact 16375462824.
+          # Only the temporary validation branch carries this downloaded artifact.
+          unzip -p .github/direct-only-validation/upstream-bridge.zip src/bridge_generated.rs > src/bridge_generated.rs
+          unzip -p .github/direct-only-validation/upstream-bridge.zip src/bridge_generated.io.rs > src/bridge_generated.io.rs
+
+      - name: Check native Flutter Rust configuration
+        run: cargo check --locked --features flutter,linux-pkg-config --lib
+
+      - name: Validate direct listener and signaling at runtime
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a /usr/bin/python3 .github/direct-only-validation/smoke.py --binary "$PWD/target/debug/rustdesk"
