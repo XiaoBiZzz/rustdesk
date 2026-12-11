@@ -405,6 +405,8 @@ class Server:
         self.active_windows = []
         self.started_at = 0
         self.shutdown_at = float("inf")
+        self.session = None
+        self.last_session_ping = 0.0
 
     def start(self):
         # HOME does not isolate RustDesk's UID-scoped /tmp IPC socket. Refuse a
@@ -473,10 +475,16 @@ class Server:
         if self.process.poll() is not None:
             raise Failure("traced server exited unexpectedly; inspect only the private diagnostics")
 
+    def keep_session_alive(self):
+        if self.session is not None and time.monotonic() - self.last_session_ping >= 10:
+            self.session.ping()
+            self.last_session_ping = time.monotonic()
+
     def observe(self, duration, callback=None):
         deadline = time.monotonic() + duration
         while time.monotonic() < deadline:
             self.alive()
+            self.keep_session_alive()
             if callback:
                 callback()
             time.sleep(0.1)
@@ -485,6 +493,7 @@ class Server:
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             self.alive()
+            self.keep_session_alive()
             if listening(port) == enabled:
                 return
             time.sleep(0.1)
@@ -502,6 +511,7 @@ class Server:
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             self.alive()
+            self.keep_session_alive()
             if sentinel.drain() > baseline:
                 self.active_windows.append((started, time.time()))
                 result(name, "configured loopback rendezvous attempt received")
@@ -521,6 +531,9 @@ class Server:
 
     def stop(self):
         self.shutdown_at = time.time()
+        if self.session is not None:
+            self.session.close()
+            self.session = None
         if self.process is not None:
             try:
                 os.killpg(self.process.pid, signal.SIGTERM)
@@ -581,16 +594,31 @@ def run(binary, root, duration):
             result("custom-direct-port", "custom TCP listener opens and default listener closes")
             server.windows.append(("cold-and-listener-quiet", server.started_at, time.time()))
 
+            server.session = AuthenticatedFileSession(custom_port, server.password)
+            server.last_session_ping = time.monotonic()
+            server.session.ping()
+            server.last_session_ping = time.monotonic()
+            result("authenticated-file-transfer-login", "challenge response accepted; protocol heartbeat round-tripped")
+
             server.signal_resumes(sentinel, "N", "explicit-off-resumes-signaling")
+            server.session.ping()
+            server.last_session_ping = time.monotonic()
             if not listening(custom_port):
                 raise Failure("direct listener became unreachable with direct-only disabled")
             server.quiet_again(sentinel, duration, "reenabled-signaling-quiet")
+            server.session.ping()
+            server.last_session_ping = time.monotonic()
             if not listening(custom_port):
                 raise Failure("direct listener became unreachable after enabling direct-only")
             result("listener-independent-of-direct-only", "listener accepts in both modes")
+            result("authenticated-session-retained", "file-transfer session heartbeat round-tripped through both direct-only states")
 
             server.signal_resumes(sentinel, None, "absent-option-defaults-off")
+            server.session.ping()
+            server.last_session_ping = time.monotonic()
             server.quiet_again(sentinel, duration, "second-enable-signaling-quiet")
+            server.session.ping()
+            server.last_session_ping = time.monotonic()
             quiet_start = time.time()
             server.ipc.update({"direct-server": "N"})
             server.wait_listener(custom_port, False)
@@ -598,18 +626,26 @@ def run(binary, root, duration):
             if listening(custom_port) or listening(21118):
                 raise Failure("direct-server=N left a direct listener reachable")
             server.windows.append(("listener-disabled-quiet", quiet_start, time.time()))
-            result("direct-server-disable-live", "custom and default ports are closed")
+            server.session.ping()
+            server.last_session_ping = time.monotonic()
+            result("direct-server-disable-live", "custom and default ports are closed; existing authenticated session remains responsive")
             server.alive()
         finally:
             server.stop()
         verify_trace(server.trace, server.windows, server.active_windows,
                      {21118, custom_port}, sentinel.port, server.shutdown_at)
         check_panics(root)
-    result("authenticated-session-retention", "TCP listener probes are not authenticated desktop sessions", "SKIP")
     result("runtime-smoke", "all implemented cases passed; quiet windows are bounded observations")
 
 
 def self_test():
+    encoded_proto = pb_bytes(9, pb_string(1, "salt") + pb_string(2, "challenge"))
+    parsed_proto = pb_fields(encoded_proto)
+    assert len(parsed_proto) == 1 and parsed_proto[0][0:2] == (9, 2)
+    challenge_fields = pb_fields(parsed_proto[0][2])
+    assert [(n, v) for n, w, v in challenge_fields if w == 2] == [(1, b"salt"), (2, b"challenge")]
+    encoded_varints = pb_uint(1, 300) + pb_uint(2, 1)
+    assert [(n, v) for n, w, v in pb_fields(encoded_varints) if w == 0] == [(1, 300), (2, 1)]
     for size in (0, 1, 63, 64, 16383, 16384, 4194303, 4194304):
         payload = b"x" * size
         encoded = frame(payload)
@@ -636,7 +672,7 @@ def self_test():
     assert all(outbound_kind(body, {21118}) is not None for body in noisy)
     assert TRACE_LINE.match('123  1797000000.123456 socket(AF_UNIX, SOCK_STREAM, 0) = 3')
     assert TRACE_LINE.match('1797000000.123456 socket(AF_UNIX, SOCK_STREAM, 0) = 3')
-    result("self-test", "frame boundaries and trace classifier passed; no RustDesk runtime was exercised")
+    result("self-test", "frame boundaries, protobuf wire fields, and trace classifier passed; no RustDesk runtime was exercised")
 
 
 def main():
